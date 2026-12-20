@@ -9,6 +9,21 @@ description = "person_dna layer for cine-rec-engine: quality, taste and characte
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+authors = [{ name = "DovBerKaplan" }]
+keywords = ["recommendations", "tmdb", "movies", "people", "profiles", "cine-rec-engine"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Multimedia :: Video",
+    "Topic :: Scientific/Engineering :: Information Analysis",
+]
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
@@ -19,6 +34,13 @@ dependencies = [
 db = ["asyncpg>=0.28"]
 fetch = ["aiohttp>=3.9"]
 dev = ["pytest>=7", "asyncpg>=0.28", "aiohttp>=3.9", "ruff>=0.5", "build>=1.0"]
+
+[project.urls]
+Homepage = "https://github.com/cine-labs/cine-rec-person-dna"
+Documentation = "https://github.com/cine-labs/cine-rec-person-dna/tree/main/docs"
+Issues = "https://github.com/cine-labs/cine-rec-person-dna/issues"
+Changelog = "https://github.com/cine-labs/cine-rec-person-dna/blob/main/CHANGELOG.md"
+"cine-rec-engine" = "https://github.com/cine-labs/cine-rec-engine"
 
 [project.scripts]
 person-dna = "cine_rec_person_dna.cli:main"

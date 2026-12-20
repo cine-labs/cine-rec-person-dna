@@ -1,91 +1,99 @@
 # cine-rec-person-dna
 
-The `person_dna` layer for [cine-rec-engine](https://github.com/cine-labs/cine-rec-engine):
-a profile of **quality, taste and character** for every director, actor and
-crew member, built from the TMDB data cre already mirrors.
+[![CI](https://github.com/cine-labs/cine-rec-person-dna/actions/workflows/ci.yml/badge.svg)](https://github.com/cine-labs/cine-rec-person-dna/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
-Not "is this director good" but "what kind of director is this": what they
-rate beyond their genre, which themes and tones they return to, how dark,
-long, expensive or franchise-bound their work is, and who they keep working
-with. Profiles are compared person ↔ person, and folded back onto every
-title so the engine can say *"same creative circle"* or *"director tells
-similar stories"*.
+> **Not "is this director good", but "what kind of director is this".**
 
-## What a profile holds
+A profile of **quality, taste and character** for every director, actor and crew
+member, built from the TMDB data [cine-rec-engine](https://github.com/cine-labs/cine-rec-engine)
+already mirrors, and folded back onto every title so the engine can say *"same
+creative circle"* or *"director tells similar stories"*.
 
-One row per (person, role) with 3+ credits in that role. A director who
-also writes gets two rows.
+```
+Akira Kurosawa · director · 8 credits · 1952–1985
 
-| Block | What it is | Readable as |
-|---|---|---|
-| **quality** | shrunk mean rating, lift over genre/decade, consistency, trajectory, reach, niche, hit rate | `score 7.95, lift +0.64, niche -0.53` |
-| **genre** | person × genre, credit-weighted, TF-IDF | `Thriller 18% (x2.7 vs catalog)` |
-| **topic** | NMF topics over TMDB keywords (meta-tags and mood tags removed) | `gangster, organized crime, mafia` |
-| **tone** | TMDB mood tags as their own profile | `complex 43% (x6.4)` |
-| **style** | 11 character axes, z-scored within the role | `dark +1.8, runtime +1.2` |
-| **collab** | SVD of the person × title graph + repeat collaborators | `Thelma Schoonmaker (5)` |
-| **overview** | centroid of the title overview embeddings | — |
+  quality    score 7.99 · lift +0.15 · consistency 0.76 · niche +2.10
+  genres     Drama 54% · History 14% (x9.8 vs catalog) · Action 14%
+  themes     japan, samurai, jidaigeki
+  character  non_english +2.3 · era −1.6 · budget −1.1 · runtime +1.0
+  circle     Hideo Oguni (6) · Takashi Shimura (6) · Toshirō Mifune (5)
+```
 
-The numbers that need care:
+`niche +2.10`: rated far above how widely his films are seen, the highest of any
+director with 5+ credits in the catalog. That kind of reading, for 1,104 profiles, from
+830 titles, in about 10 seconds.
+[More profiles →](examples/sample_demo.md)
 
-- **score** — Bayesian rating per title (`prior_votes=150`), then a
-  credit-weighted mean shrunk toward the role mean with 3 pseudo-credits.
-  Three 9.5s on 12 votes each do not beat a 30-film career.
-- **lift** — each title's rating minus a ridge fit on genre + decade +
-  medium. A horror film at 7.4 is worth more than a documentary at 7.4.
-- **niche** — `z(score) - z(reach)` within the role. Positive: rated above
-  its fame (Kurosawa +2.1). Negative: crowd-pleaser.
-- **trajectory** — weighted slope of rating over career years, per decade,
-  only with 4+ dated credits spanning 6+ years.
-- **focus** — resultant length of the title topic vectors, corrected for
-  career length (otherwise everyone with 30 films looks unfocused).
-- **loyalty** — share of titles made with a repeat collaborator.
+## What it answers
 
-Every average is weighted by billing (`1/(1 + cast_order)` for actors, 1
-for crew), so a lead counts more than a cameo.
+| Question | From |
+|---|---|
+| Who rates above their genre, not just above average? | `lift`: rating minus a ridge fit on genre + decade + medium |
+| Who is better than they are famous? | `niche`: z(score) − z(reach) within the role |
+| What does this director keep coming back to? | NMF topics over TMDB keywords, mood tags as a separate tone profile |
+| How dark, long, expensive or franchise-bound is their work? | 11 style axes, z-scored against the same role |
+| Who do they keep working with? | repeat collaborators + an SVD of the person × title graph |
+| Which other directors are like this one? | block-wise similarity, every match explained per block |
+| Which titles were made by the same kind of people? | the title DNA: one vector per title, usable as a cre embedding space |
 
-Style axes: `dark, light, youth, franchise, tv, non_english, runtime,
-budget, era, focus, loyalty`. Genre sets come from cre's own `scoring.py`
-when cre is installed, so "dark" means the same thing in both.
+Every rating-type number is shrunk, twice: a Bayesian rating per title
+(150 pseudo-votes) and a pull toward the role mean per person (3 pseudo-credits).
+Three 9.5s on 12 votes each do not beat a 30-film career. The full derivation is in
+[docs/methodology.md](docs/methodology.md).
 
 ## Quick start
 
+No database and no API key needed: cre ships an 830-title demo catalog with full
+credits.
+
 ```bash
+git clone https://github.com/cine-labs/cine-rec-person-dna && cd cine-rec-person-dna
 pip install -e ".[dev]"
+CRE=../cine-rec-engine            # a cine-rec-engine checkout
 
-# 1. try it on cre's bundled demo catalog (830 titles, full credits)
-person-dna build --jsonl ../cine-rec-engine/demo/data/titles.jsonl.gz --out build/
-person-dna show "Hayao Miyazaki" --role director --build build/
+person-dna build   --jsonl $CRE/demo/data/titles.jsonl.gz --out build/
+person-dna show    "Hayao Miyazaki" --role director --build build/
 person-dna similar "Hans Zimmer" --role composer --build build/
-person-dna rank director --by lift --build build/
-person-dna titles "Seven Samurai" --build build/ --jsonl ../cine-rec-engine/demo/data/titles.jsonl.gz
+person-dna rank    director --by niche --build build/
+person-dna titles  "Seven Samurai" --build build/ --jsonl $CRE/demo/data/titles.jsonl.gz
 ```
 
-`examples/sample_demo.md` is the output of `examples/make_sample.py` on that
-catalog.
+```python
+from cine_rec_person_dna import build, load_jsonl
 
-### On your own mirror
-
-```bash
-# straight from the cre tables (5 cast / 5 crew jobs per title today)
-person-dna build --dsn $DATABASE_URL --out build/ --write-db
-
-# better: pull full credits once (one TMDB call per title, resumable)
-TMDB_API_KEY=... person-dna fetch --dsn $DATABASE_URL --out data/credits.jsonl.gz
-person-dna build --jsonl data/credits.jsonl.gz --dsn $DATABASE_URL --out build/ --write-db
+dna = build(load_jsonl("titles.jsonl.gz"))
+dna.show("Christopher Nolan", role="director")
+dna.similar("Christopher Nolan", role="director", k=5)
 ```
 
-`fetch` reads the ids from `tmdb_media`, skips titles it already has, and
-writes gzipped TMDB payloads. 20k titles at 35 req/s is about 10 minutes.
-`--min-votes 50` skips the long tail. `TMDB_READ_TOKEN` (v4 bearer) works too.
+Every command and flag: [docs/cli.md](docs/cli.md).
 
-## Plugging into cre
+## What a profile holds
 
-### Today, without touching cre's code
+One row per (person, role) with 3+ credits in that role, so a director who also
+writes gets two rows. Every average is weighted by billing (`1/(1 + cast_order)` for
+actors, 1 for crew): a lead counts more than a cameo.
 
-cre already uses any vector column on `tmdb_movies` / `tmdb_tv` as an
-embedding space once it is registered in `model_spaces.REC_MODELS`. The
-title DNA can be that column:
+| Block | What it is | Reads as |
+|---|---|---|
+| **quality** | shrunk score, lift, consistency, trajectory, reach, niche, hit rate | `score 7.95, lift +0.64, niche −0.53` |
+| **genre** | credit-weighted, TF-IDF for similarity, plain shares for reading | `Thriller 18% (x2.7 vs catalog)` |
+| **topic** | NMF over TMDB keywords, meta and mood tags removed | `gangster, organized crime, mafia` |
+| **tone** | TMDB mood tags as their own profile | `complex 43% (x6.4)` |
+| **style** | 11 character axes, z-scored within the role | `dark +1.8, runtime +1.2` |
+| **collab** | repeat collaborators + SVD of the person × title graph | `Thelma Schoonmaker (5)` |
+| **overview** | centroid of the title overview embeddings | — |
+
+## Plugging into cine-rec-engine
+
+Three levels, from no engine change at all to the full layer
+([docs/integration.md](docs/integration.md)):
+
+**1. Today, no cre change:** write the title DNA as a pgvector column and register it
+as an embedding space. cre's KNN recall and cosine feature then run on *who made it*
+instead of *what the overview says*.
 
 ```bash
 person-dna build --dsn $DATABASE_URL --write-db --embedding-column embedding_crew
@@ -93,95 +101,109 @@ person-dna build --dsn $DATABASE_URL --write-db --embedding-column embedding_cre
 
 ```python
 from cine_rec_person_dna.cre_compat import register_space
-register_space()               # REC_MODELS["crew"] = {"column": "embedding_crew", ...}
-await rec.initialize(pool)
+
+register_space()                       # REC_MODELS["crew"]
 await rec.find_similar(129, rec_model="crew")
 ```
 
-KNN recall and the cosine feature then run on *who made it* instead of
-*what the overview says*. On the demo DB, Spirited Away → Princess
-Mononoke, Howl's Moving Castle, From Up on Poppy Hill, Kiki's Delivery
-Service, Pom Poko; The Godfather → Part II, Scarface, The Conversation,
-The Irishman. Adding the line to `model_spaces.py` by hand does the same.
-
-The column needs pgvector. Its size is `taste_dim × 3 + collab_dim`
-(259 on the demo); rebuilding with another size recreates the column.
-Titles where nobody has a profile get NULL and are skipped by KNN.
-
-### Deeper credits (recommended)
-
-`cre-patches/ingest-deeper-credits.diff` makes the ingest depth
-configurable:
-
-```bash
-git apply cre-patches/ingest-deeper-credits.diff
-CINE_REC_CAST_TOP_N=15 \
-CINE_REC_CREW_JOBS_EXTRA="Screenplay,Novel,Story,Editor,Producer,Casting,Production Design" \
-    python -m ingest.cli bootstrap --force --skip-genres   # once, re-fetches what you have
-```
-
-After that, the daily `refresh` keeps the deeper credits for new and
-changed titles.
-
-Core scoring only reads the first 5 billed cast and the five original
-jobs, so scores do not change: on the demo DB, 10 seeds × top 20 were
-identical before and after. Profiles go from 408 to 1,096 rows (writers
-5 → 61, editors/producers/casting appear).
-
-### With the layer seam
-
-Once cre has `cine_rec_engine.layers`, the package is picked up by its
-entry point and enabled with `CINE_REC_LAYERS=person_dna`. It registers:
-
-| Component | Name | What it does |
+| Seed | cre default space, top 8 | `crew` space, new in top 8 |
 |---|---|---|
-| Enricher | `title_dna` | one query for all seeds + candidates into `ext["person_dna"]` |
-| FeatureProvider | 6 features | `director_dna`, `director_style`, `cast_persona`, `crew_signature`, `collab_circle`, `auteur_overview` |
-| RecallChannel | `kindred_directors` | titles by the 10 directors closest to the seed's director (precomputed, no ANN) |
-| Reranker | `lead_actor_decay` | 3rd+ result with the same lead actor decays (0.85, 0.72, 0.6) |
-| EmbeddingSpace | `crew` | the `embedding_crew` column above |
+| Spirited Away | Howl's Moving Castle, The End of Evangelion, Hotarubi no Mori e, Princess Mononoke, ... | From Up on Poppy Hill, The Boy and the Heron, Pom Poko |
+| The Godfather | Part II, The Rainmaker, The Conversation, A Clockwork Orange, Scarface, ... | Apocalypse Now, Kill Bill |
 
-All six features start at weight 0: the layer runs and shows up in
-explanations without moving the ranking until `eval/tune_weights.py
---layers person_dna` fits them. `compute_batch` on 20 seeds × 150
-candidates takes ~1.2 ms (budget 10 ms).
+**2. Deeper credits:** cre stores 5 cast and 5 crew jobs per title.
+[A 10-line ingest patch](cre-patches/ingest-deeper-credits.diff) makes that
+configurable. On the demo DB, profiles go from **408 to 1,096**, writers from 5 to 61,
+and editors, producers and casting directors appear, while cre's own top 20 for 10
+seeds stays **identical, ids and scores**. Or skip the patch and pull full credits
+once with `person-dna fetch`.
 
-The API types in `_api.py` mirror the planned `layers.api` and switch to
-cre's own as soon as it exists.
+**3. The layer:** once cre ships its `layers` seam, the package is picked up from its
+entry point with `CINE_REC_LAYERS=person_dna`: an enricher, six features
+(`director_dna`, `director_style`, `cast_persona`, `crew_signature`, `collab_circle`,
+`auteur_overview`), a `kindred_directors` recall channel, a `lead_actor_decay`
+reranker and the `crew` space. Every feature starts at weight 0: the layer shows up
+in explanations without moving the ranking until cre's `tune_weights.py` fits it.
 
-## Storage
+Storage is its own schema, `ext_person_dna`, replaced atomically per build. Nothing is
+written to cre's catalog except the optional embedding column.
 
-Schema `ext_person_dna` (migration `sql/0001_init.sql`, tracked in
-`cine_rec_layer_migrations`): `person_profile`, `title_dna`, `topic_terms`,
-`kindred`, `meta`. Plain `real[]`, no pgvector needed. A build replaces the
-previous one in one transaction and bumps `meta.build_id`, which is the
-layer's `cache_token()`.
+## Measured
 
-Nothing is written to cre's catalog except the optional embedding column.
+On a 12-thread laptop CPU, Python 3.12:
 
-## Config
+| | |
+|---|---|
+| Demo catalog (830 titles, 19.6k credits) → 1,104 profiles | ~12 s |
+| cre DB, stock ingest → 408 profiles, 597 titles with DNA | ~5 s |
+| Synthetic 20k titles, 285k credits → 2,219 profiles | ~50 s, half of it NMF on random keywords |
+| Layer features, 20 seeds × 150 candidates | 2.5–4.5 ms (budget 10 ms) |
+| Test suite (offline / with a seeded Postgres) | 33 + 1 tests, ~4 s |
 
-`Config` (and `[person_dna] config = {...}` in `layers.toml`):
-`min_credits=3`, `confident_credits=5`, `shrink=3.0`, `prior_votes=150`,
-`n_topics=32`, `collab_dim=64`, `topic_min_df=3`, `topic_max_df=0.15`,
-`block_weights` for person ↔ person similarity
-(`genre .2, topic .25, tone .1, style .2, overview .15, collab .1`).
+`examples/sample_demo.md` is regenerated in CI and must match byte for byte, so any
+change to the profile math shows up as a diff in review.
 
-## Tests
+## Documentation
+
+- [docs/methodology.md](docs/methodology.md): how every number is computed
+- [docs/integration.md](docs/integration.md): the three ways into cre, storage, caching
+- [docs/cli.md](docs/cli.md): CLI and Python API reference
+- [examples/sample_demo.md](examples/sample_demo.md): ten full profiles, leaderboards,
+  nearest titles
+- [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) ·
+  [SECURITY.md](SECURITY.md)
+
+## Repo layout
+
+```
+cine_rec_person_dna/
+  catalog.py     in-memory catalog; TMDB job → role mapping, credit weights
+  sources.py     load_jsonl (TMDB payloads, cre demo dump) · load_postgres (cre mirror)
+  titles.py      per-title signals: Bayesian rating, lift, topics, tone, style flags
+  profiles.py    per-person blocks, similarity, the readable profile
+  title_dna.py   profiles folded onto titles; the embedding
+  build.py       one build = profiles + title DNA + kindred directors; save/load
+  store.py       ext_person_dna writes, migrations, the embedding column
+  layer.py       the cre layer: enricher, features, recall channel, reranker
+  fetch.py       full credits from TMDB, resumable
+  cli.py         person-dna
+  sql/           schema migrations
+cre-patches/     the deeper-credits ingest patch for cre
+examples/        make_sample.py → sample_demo.md
+benchmarks/      synthetic build + per-request cost
+tests/           offline suite + one live-Postgres test
+```
+
+## Development
 
 ```bash
-pytest -q                                       # offline, synthetic catalog
-PERSON_DNA_TEST_DSN=postgresql://... pytest -q  # + a real cre DB (demo seed is enough)
-python benchmarks/bench_build.py --titles 20000 # ~15 s build, ~1.2 ms per request
+make install            # pip install -e ".[dev]"
+make test               # offline, synthetic catalog
+make lint
+make sample CRE_DEMO=$CRE/demo/data/titles.jsonl.gz      # regenerate the sample
+PERSON_DNA_TEST_DSN=postgresql://... make test-integration
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules.
 
 ## Known limits
 
-- Topics are only as good as TMDB keywords. On the 830-title demo some
-  topics are mixed ("magic, cat, parallel world"); they sharpen on a full
-  catalog.
-- Tone tags are recent on TMDB and missing on many older titles, so tone
-  shares are shrunk and a person needs several tagged titles to show one.
-- A title with nobody profiled (debut director, unknown cast) has no DNA.
-- `fetch` and the full-catalog build were not run against live TMDB here;
-  they need `TMDB_API_KEY`.
+- **Topics are only as good as TMDB keywords.** On the 830-title demo some topics
+  are mixed ("magic, cat, parallel world"), and a topic's label comes from its
+  strongest keywords catalog-wide: Nolan's superhero topic is labelled with MCU
+  keywords because most superhero films in the catalog are MCU. Both sharpen on a
+  full catalog.
+- **Tone tags are recent on TMDB** and missing on many older titles, so tone shares
+  are shrunk and a person needs several tagged titles to show one.
+- **A small catalog makes crew mirror their director.** Joe Hisaishi's profile on
+  the demo is almost Miyazaki's, because they share the same six films.
+- **A title with nobody profiled** (a debut director, an unknown cast) has no DNA.
+- **The layer seam is not in cre yet.** Path 3 is written and unit-tested against the
+  planned API; paths 1 and 2 run against cre today.
+- **`fetch` has been tested against a local fake TMDB**, not a full live run; it
+  needs `TMDB_API_KEY` or `TMDB_READ_TOKEN`.
+
+## License
+
+[MIT](LICENSE). TMDB metadata is © TMDb. This product uses the TMDB API but is not
+endorsed or certified by TMDb.
