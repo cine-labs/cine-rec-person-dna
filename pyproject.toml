@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cine-rec-person-dna"
+version = "0.1.0"
+description = "person_dna layer for cine-rec-engine: quality, taste and character profiles for directors, actors and crew"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "scikit-learn>=1.3",
+]
+
+[project.optional-dependencies]
+db = ["asyncpg>=0.28"]
+fetch = ["aiohttp>=3.9"]
+dev = ["pytest>=7", "asyncpg>=0.28", "aiohttp>=3.9", "ruff>=0.5"]
+
+[project.scripts]
+person-dna = "cine_rec_person_dna.cli:main"
+
+[project.entry-points."cine_rec_engine.layers"]
+person_dna = "cine_rec_person_dna:LAYER"
+
+[tool.setuptools.packages.find]
+include = ["cine_rec_person_dna*"]
+
+[tool.setuptools.package-data]
+cine_rec_person_dna = ["sql/*.sql"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: needs a live Postgres (PERSON_DNA_TEST_DSN)"]

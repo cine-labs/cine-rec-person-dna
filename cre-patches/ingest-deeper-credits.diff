@@ -1,0 +1,20 @@
+--- a/ingest/loader.py
++++ b/ingest/loader.py
+@@ -28,8 +28,16 @@
+     "Original Music Composer",
+     "Director of Photography",
+ }
++# Extra jobs for layers that profile people (e.g. person_dna:
++# "Screenplay,Novel,Story,Editor,Producer,Casting,Production Design").
++# Core scoring reads only the five above, so this changes no score.
++CREW_JOBS |= {
++    j.strip() for j in os.getenv("CINE_REC_CREW_JOBS_EXTRA", "").split(",") if j.strip()
++}
+ 
+-CAST_TOP_N = 5  # by TMDB `order`
++# by TMDB `order`. Core scoring still uses the first 5 (every cast query
++# takes the first 5 by cast_order); a deeper cast only feeds layers.
++CAST_TOP_N = int(os.getenv("CINE_REC_CAST_TOP_N", "5"))
+ 
+ 
+ @dataclass
