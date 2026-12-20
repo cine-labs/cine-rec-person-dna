@@ -39,10 +39,13 @@ def test_end_to_end():
             assert counts["profiles"] == len(dna.profiles)
             has_vec = await conn.fetchval("SELECT 1 FROM pg_extension WHERE extname='vector'")
             if has_vec:
-                res = await write_embedding(conn, dna, "embedding_crew_test")
-                assert res["movie"] > 0
-                await conn.execute("ALTER TABLE tmdb_movies DROP COLUMN embedding_crew_test")
-                await conn.execute("ALTER TABLE tmdb_tv DROP COLUMN embedding_crew_test")
+                try:
+                    res = await write_embedding(conn, dna, "embedding_crew_test")
+                    assert res["movie"] > 0
+                finally:  # a failed assert must not leave a column in cre's tables
+                    for table in ("tmdb_movies", "tmdb_tv"):
+                        await conn.execute(
+                            f"ALTER TABLE {table} DROP COLUMN IF EXISTS embedding_crew_test")
 
         from cine_rec_person_dna.layer import PersonDnaLayer
 
