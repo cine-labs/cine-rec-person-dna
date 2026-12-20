@@ -168,8 +168,9 @@ def main(argv=None) -> None:
     m = sub.add_parser("migrate", help="create/upgrade the ext_person_dna schema")
     m.add_argument("--dsn", default=os.getenv("DATABASE_URL"), required=False)
 
-    for name, fn in (("show", cmd_show), ("similar", cmd_similar)):
-        s = sub.add_parser(name)
+    for name, fn, hlp in (("show", cmd_show, "one person's profile"),
+                          ("similar", cmd_similar, "people with the closest profiles")):
+        s = sub.add_parser(name, help=hlp)
         s.add_argument("who", help="name or TMDB person id")
         s.add_argument("--build", required=True)
         s.add_argument("--role", default=None)
