@@ -70,3 +70,50 @@ def test_fetch_against_a_fake_tmdb(tmp_path):
     assert ("tv", 2, "credits,keywords,aggregate_credits") in calls
     cat = load_jsonl(out)
     assert set(cat.titles) == {(1, "movie"), (2, "tv"), (429, "movie")}
+
+
+def _write(path, ids, mode="wt"):
+    with gzip.open(path, mode) as fh:
+        for i in ids:
+            fh.write(json.dumps({"media_type": "movie",
+                                 "payload": {"id": i, "title": f"t{i}", "pad": "x" * 200}}) + "\n")
+
+
+def test_resume_after_a_hard_kill_keeps_the_file_readable(tmp_path):
+    from cine_rec_person_dna.fetch import repair
+    from cine_rec_person_dna.sources import load_jsonl
+
+    out = tmp_path / "c.jsonl.gz"
+    _write(out, range(1, 300))
+    raw = out.read_bytes()
+    out.write_bytes(raw[:-300])        # kill -9: no gzip trailer, half a line
+    survived = done_keys(out)
+    assert 0 < len(survived) < 299
+
+    assert repair(out) is True         # what fetch_titles does before appending
+    assert repair(out) is False        # and only once
+    assert done_keys(out) == survived
+    _write(out, [9999], mode="at")     # the resumed run appends a new member
+
+    cat = load_jsonl(out)
+    assert set(cat.titles) == survived | {(9999, "movie")}
+
+
+def test_repair_refuses_a_file_fetch_did_not_write(tmp_path):
+    import pytest
+
+    from cine_rec_person_dna.fetch import repair
+
+    plain = tmp_path / "mine.jsonl"
+    plain.write_text('{"id": 1}\n')
+    with pytest.raises(SystemExit):
+        repair(plain)
+    assert plain.read_text() == '{"id": 1}\n'
+
+
+def test_load_jsonl_detects_gzip_by_content_not_name(tmp_path):
+    from cine_rec_person_dna.sources import load_jsonl
+
+    out = tmp_path / "credits.jsonl"   # fetch --out without .gz still writes gzip
+    _write(out, [1, 2])
+    assert set(load_jsonl(out).titles) == {(1, "movie"), (2, "movie")}

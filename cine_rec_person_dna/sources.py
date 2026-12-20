@@ -31,10 +31,17 @@ PathLike = Union[str, Path]
 # TMDB payloads
 # ---------------------------------------------------------------------------
 
+def is_gzip(path: PathLike) -> bool:
+    """By content, not by name: ``fetch`` always writes gzip, whatever
+    the ``--out`` file is called."""
+    with open(path, "rb") as fh:
+        return fh.read(2) == b"\x1f\x8b"
+
+
 def _open(path: PathLike):
-    p = str(path)
-    return gzip.open(p, "rt", encoding="utf-8") if p.endswith(".gz") else open(
-        p, encoding="utf-8")
+    if is_gzip(path):
+        return gzip.open(path, "rt", encoding="utf-8")
+    return open(path, encoding="utf-8")
 
 
 def iter_jsonl(path: PathLike) -> Iterator[Dict[str, Any]]:

@@ -6,7 +6,8 @@ one detail call per title (credits and keywords ride along via
 ``append_to_response``) into a gzipped JSONL that ``load_jsonl`` reads.
 
 - Resumable: titles already in the output file are skipped, so a run
-  that dies halfway just continues.
+  that dies halfway just continues. A tail damaged by a hard kill is
+  cut off first (``repair``), so the file stays readable end to end.
 - One call per title. 20k titles at 35 req/s is ~10 minutes.
 - Auth: ``TMDB_API_KEY`` (v3 key) or ``TMDB_READ_TOKEN`` (v4 bearer).
 """
@@ -18,13 +19,15 @@ import gzip
 import json
 import os
 import time
+import zlib
 from pathlib import Path
-from typing import Iterable, List, Optional, Set
+from typing import Iterable, Iterator, List, Optional, Set
 
 from .catalog import MediaKey
-from .sources import iter_jsonl
+from .sources import is_gzip
 
 API_BASE = "https://api.themoviedb.org/3"
+_DAMAGE = (EOFError, OSError, zlib.error, json.JSONDecodeError, UnicodeDecodeError)
 
 
 class _Bucket:
@@ -46,16 +49,64 @@ class _Bucket:
                 await asyncio.sleep((1.0 - self.tokens) / self.rate)
 
 
+def _good_lines(path: Path) -> Iterator[tuple]:
+    """Complete lines of ``path``, stopping at the first damaged one.
+
+    A run killed mid-write leaves a gzip member without its trailer and
+    usually half a JSON line. Everything before that is still good.
+    """
+    with gzip.open(path, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            if not line.endswith("\n"):
+                raise EOFError("incomplete last line")
+            if line.strip():
+                yield line, json.loads(line)
+
+
+def _is_clean(path: Path) -> bool:
+    try:
+        for _ in _good_lines(path):
+            pass
+    except _DAMAGE:
+        return False
+    return True
+
+
+def repair(path: Path) -> bool:
+    """Rewrite ``path`` without its damaged tail. -> True if it had one.
+
+    Appending after a truncated gzip member would make every record
+    written after it unreadable, so a resumed run repairs first. The
+    copy is streamed (a full catalog is gigabytes once decompressed) and
+    swapped in atomically.
+    """
+    if not path.exists() or path.stat().st_size == 0:
+        return False
+    if not is_gzip(path):
+        raise SystemExit(f"{path} exists and is not a gzip file written by fetch")
+    if _is_clean(path):
+        return False
+    tmp = path.with_name(path.name + ".repair")
+    with gzip.open(tmp, "wt", encoding="utf-8") as out:
+        try:
+            for line, _ in _good_lines(path):
+                out.write(line)
+        except _DAMAGE:
+            pass
+    os.replace(tmp, path)
+    return True
+
+
 def done_keys(path: Path) -> Set[MediaKey]:
     if not path.exists():
         return set()
     out: Set[MediaKey] = set()
     try:
-        for rec in iter_jsonl(path):
+        for _, rec in _good_lines(path):
             p = rec.get("payload") or {}
             if p.get("id"):
                 out.add((int(p["id"]), rec.get("media_type") or "movie"))
-    except (EOFError, OSError, json.JSONDecodeError):
+    except _DAMAGE:
         pass  # truncated tail from a killed run; the rest is still good
     return out
 
@@ -102,9 +153,11 @@ async def fetch_titles(keys: Iterable[MediaKey], out: Path, rate: float = 35.0,
     if not api_key and not token:
         raise SystemExit("set TMDB_API_KEY or TMDB_READ_TOKEN")
     out = Path(out)
+    repaired = repair(out)
     have = done_keys(out)
     todo = [k for k in dict.fromkeys(keys) if k not in have]
-    stats = {"skipped": len(have), "todo": len(todo), "ok": 0, "missing": 0, "failed": 0}
+    stats = {"skipped": len(have), "todo": len(todo), "ok": 0, "missing": 0, "failed": 0,
+             "repaired": repaired}
     if not todo:
         return stats
 
