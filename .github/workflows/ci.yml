@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # the cre release the demo catalog and the sample are pinned to; bump it
+  # together with a regenerated examples/sample_demo.md
+  CRE_REF: v1.3.1
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check cine_rec_person_dna tests benchmarks examples
+      - name: Test
+        run: pytest -q
+
+  integration:
+    # Live-Postgres suite (tests/test_postgres.py): profiles from a real cre
+    # catalog, the ext_person_dna schema, the kindred_directors channel. The
+    # test reads cre's tmdb_* tables and expects 100+ titles, so cre's bundled
+    # demo catalog is seeded first (offline, no TMDB key).
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PERSON_DNA_TEST_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cine-labs/cine-rec-engine
+          ref: ${{ env.CRE_REF }}
+          path: cre
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install (this package + cre, for its demo seed)
+        run: |
+          pip install -e ".[dev]"
+          pip install -e "./cre[pg]"
+      - name: Seed cre demo catalog into the service Postgres
+        run: DATABASE_URL="$PERSON_DNA_TEST_DSN" python cre/demo/seed.py
+      - name: Test
+        run: pytest -m integration -q
+
+  demo:
+    # REGRESSION GATE: the profile build on cre's bundled demo catalog must
+    # reproduce examples/sample_demo.md byte-for-byte. A number that moved is
+    # a change in the profile math — regenerate the sample and say why in the PR.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cine-labs/cine-rec-engine
+          ref: ${{ env.CRE_REF }}
+          path: cre
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Build profiles on the demo catalog
+        run: person-dna build --jsonl cre/demo/data/titles.jsonl.gz --out build/
+      - name: Regenerate the sample
+        run: python examples/make_sample.py cre/demo/data/titles.jsonl.gz
+      - name: The sample must reproduce exactly
+        run: git diff --exit-code examples/sample_demo.md

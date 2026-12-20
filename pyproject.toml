@@ -18,7 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 db = ["asyncpg>=0.28"]
 fetch = ["aiohttp>=3.9"]
-dev = ["pytest>=7", "asyncpg>=0.28", "aiohttp>=3.9", "ruff>=0.5"]
+dev = ["pytest>=7", "asyncpg>=0.28", "aiohttp>=3.9", "ruff>=0.5", "build>=1.0"]
 
 [project.scripts]
 person-dna = "cine_rec_person_dna.cli:main"
