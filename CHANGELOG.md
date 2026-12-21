@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The `title_dna` enricher timed out inside cre (20 ms budget), so every feature
+  read 0. asyncpg turned each `real[]` element into a Python float, ~15 ms for 300
+  candidates. The build now also stores each title packed (migration
+  `0002_packed_title_dna`), and the enricher hands it on as one base64 float32
+  string per title, which is the JSON cre requires. Rows from an older build are
+  still read, from the arrays.
+
+### Changed
+
+- `ext["person_dna"]` now holds `dna`, `dims`, `dir_overview` and `lead_ids`.
+- Docs: the layer runs end to end against cre's layer API; measured hook times and
+  a recommended budget (`timeout_ms` 40, `CINE_REC_LAYERS_BUDGET_MS` 100). The
+  config example is cre's JSON file, not TOML.
+
 ## [0.1.0] — 2026-12-20
 
 First release of the `person_dna` layer for

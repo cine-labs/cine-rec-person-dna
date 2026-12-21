@@ -118,12 +118,15 @@ and editors, producers and casting directors appear, while cre's own top 20 for 
 seeds stays **identical, ids and scores**. Or skip the patch and pull full credits
 once with `person-dna fetch`.
 
-**3. The layer:** once cre ships its `layers` seam, the package is picked up from its
-entry point with `CINE_REC_LAYERS=person_dna`: an enricher, six features
+**3. The layer:** with cre's layer API (on its `feat/layers` branch, not in a release
+yet), the package is picked up from its entry point with `CINE_REC_LAYERS=person_dna`:
+an enricher, six features
 (`director_dna`, `director_style`, `cast_persona`, `crew_signature`, `collab_circle`,
 `auteur_overview`), a `kindred_directors` recall channel, a `lead_actor_decay`
 reranker and the `crew` space. Every feature starts at weight 0: the layer shows up
 in explanations without moving the ranking until cre's `tune_weights.py` fits it.
+The whole layer takes ~40 ms per request, so give it its own budget
+([integration guide](docs/integration.md#budget)).
 
 Storage is its own schema, `ext_person_dna`, replaced atomically per build. Nothing is
 written to cre's catalog except the optional embedding column.
@@ -137,8 +140,8 @@ On a 12-thread laptop CPU, Python 3.12:
 | Demo catalog (830 titles, 19.6k credits) → 1,104 profiles | ~12 s |
 | cre DB, stock ingest → 408 profiles, 597 titles with DNA | ~5 s |
 | Synthetic 20k titles, 285k credits → 2,219 profiles | ~50 s, half of it NMF on random keywords |
-| Layer features, 20 seeds × 150 candidates | 2.5–4.5 ms (budget 10 ms) |
-| Test suite (offline / with a seeded Postgres) | 33 + 1 tests, ~4 s |
+| The layer inside `cine-rec serve`, per request | enricher 2 × 13 ms, channel 8 ms, features 6 ms, reranker 0.5 ms |
+| Test suite (offline / with a seeded Postgres) | 38 + 1 tests, ~5 s |
 
 `examples/sample_demo.md` is regenerated in CI and must match byte for byte, so any
 change to the profile math shows up as a diff in review.
@@ -198,8 +201,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules.
 - **A small catalog makes crew mirror their director.** Joe Hisaishi's profile on
   the demo is almost Miyazaki's, because they share the same six films.
 - **A title with nobody profiled** (a debut director, an unknown cast) has no DNA.
-- **The layer seam is not in cre yet.** Path 3 is written and unit-tested against the
-  planned API; paths 1 and 2 run against cre today.
+- **cre's layer API is not in a release yet.** Path 3 runs against cre's
+  `feat/layers` branch; paths 1 and 2 run against cre v1.3.1.
 - **`fetch` has been tested against a local fake TMDB**, not a full live run; it
   needs `TMDB_API_KEY` or `TMDB_READ_TOKEN`.
 

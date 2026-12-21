@@ -7,7 +7,7 @@ works on its own; the later ones build on the earlier ones.
 |---|---|---|
 | [1. The `crew` embedding space](#1-the-crew-embedding-space) | KNN recall and the cosine feature run on *who made it* | none |
 | [2. Deeper credits](#2-deeper-credits) | ~2.7× more profiles, new roles | a 10-line ingest patch |
-| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | cre's planned `layers` seam |
+| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | none: cre's layer API (not in a release yet) |
 
 Everything below was run against a Postgres seeded with cre v1.3.1's demo catalog
 (`demo/seed.py`, 830 titles).
@@ -103,8 +103,9 @@ patch changes no score; the extra rows only feed layers.
 
 ## 3. The layer
 
-cre's plugin seam (`cine_rec_engine.layers`) is planned but not released. This
-package is already written against it:
+cre's layer API (`cine_rec_engine.layers`, `API_VERSION` 1) lives on cre's
+`feat/layers` branch and is not in a release yet. This package is picked up from its
+entry point:
 
 ```toml
 # pyproject.toml
@@ -112,20 +113,35 @@ package is already written against it:
 person_dna = "cine_rec_person_dna:LAYER"
 ```
 
-Once cre ships the seam, installing the package and setting
-`CINE_REC_LAYERS=person_dna` enables it. The API types in
-[`_api.py`](../cine_rec_person_dna/_api.py) mirror the planned `layers.api` and switch
-to cre's own automatically when they exist.
+Run end to end against that branch and the demo DB:
+
+```bash
+pip install cine-rec-person-dna          # in the same environment as cine-rec-engine
+export CINE_REC_LAYERS=person_dna
+cine-rec layers migrate                  # 0001_init, 0002_packed_title_dna
+cine-rec layers build                    # the build job: ~4 s on the demo DB
+person-dna build --dsn "$DATABASE_URL" --write-db --embedding-column embedding_crew
+cine-rec layers check                    # person_dna 0.1.0 (entry_point): ok
+cine-rec serve
+curl "localhost:8000/v1/similar?seed=129:movie&model=person_dna.crew"
+```
+
+The `person-dna build ... --embedding-column` line is only for the `crew` space: the
+layer's build job fills `ext_person_dna`, not cre's tables, and without the column cre
+switches the space off and says so in `layers check`. The API types in
+[`_api.py`](../cine_rec_person_dna/_api.py) come from cre when it has them, and from
+local copies with the same fields when it does not, so the package also imports
+against a cre release without the seam.
 
 ### Components
 
 | Kind | Name | What it does |
 |---|---|---|
-| Enricher | `title_dna` | one query for all seeds and candidates; puts the title's side vectors in `ext["person_dna"]` |
+| Enricher | `title_dna` | one query for all seeds and candidates; reads the build's packed copy of each title and puts it in `ext["person_dna"]` as one base64 float32 string, which is JSON, as cre requires |
 | FeatureProvider | 6 features | see below; all cosine-type matrix products over seeds × candidates |
 | RecallChannel | `kindred_directors` | up to 40 titles per seed by the 10 directors closest to the seed's director (precomputed table, no ANN) |
 | Reranker | `lead_actor_decay` | the 3rd, 4th and 5th+ result with the same lead actor are scaled by 0.85, 0.72, 0.6 |
-| EmbeddingSpace | `crew` | the `embedding_crew` column from path 1 |
+| EmbeddingSpace | `crew` | the `embedding_crew` column from path 1; requests name it `person_dna.crew` |
 | Job | `build` | full rebuild from the cre catalog into `ext_person_dna` |
 
 ### Features
@@ -143,9 +159,41 @@ to cre's own automatically when they exist.
 runs, and its features appear in explanations. Weights are fitted with cre's own
 `eval/tune_weights.py --layers person_dna`; this package never sets them.
 
-`compute_batch` for 20 seeds × 150 candidates takes 2.5–4.5 ms on a laptop CPU, well
-inside the 10 ms per-layer budget. A missing side (no profiled director, no cast)
-gives 0 for that pair, never NaN.
+cre does not call the features at all while every weight is 0. With weights set, the
+hook takes ~6 ms per request on the demo (20 seeds × up to ~300 candidates, cre's own
+range check included). A missing side (no profiled director, no cast) gives 0 for
+that pair, never NaN.
+
+### Budget
+
+cre gives each hook of a layer a budget (enricher 20 ms, channel 30, features 10,
+reranker 5) and all of a layer's hooks 40 ms per request together; a hook past its
+budget is dropped for that request and the answer is marked degraded. Measured inside
+`cine-rec serve` on the demo DB, 60 requests, a 12-thread laptop CPU:
+
+| Hook | Calls per request | Average |
+|---|---|---|
+| `enricher:title_dna` | 2 (seeds, candidates) | 13 ms |
+| `channel:kindred_directors` | 1 | 8 ms |
+| `features` (weights set) | 1 | 6 ms |
+| `reranker:lead_actor_decay` | 1 | 0.5 ms |
+
+About 40 ms in all, so the defaults are too tight for the whole layer. Give it its
+own budget in cre's layer config file:
+
+```json
+{"person_dna": {"timeout_ms": 40}}
+```
+
+```bash
+export CINE_REC_LAYERS_CONFIG=/etc/cine-rec/layers.json
+export CINE_REC_LAYERS_BUDGET_MS=100
+```
+
+With these, 59 of 60 requests ran every hook; one lost the channel to a slow tail.
+The enricher reads a packed copy (migration 0002) because asyncpg turns every
+`real[]` element into a Python float: reading the arrays took ~15 ms of the enricher's
+20 ms on its own.
 
 ### Caching
 
@@ -155,30 +203,33 @@ profiles expire.
 
 ### Config
 
-`setup()` receives the `[person_dna]` table of cre's `layers.toml`:
+`setup()` and the build job receive the `config` object of the layer's section in
+cre's layer config file (`CINE_REC_LAYERS_CONFIG`, JSON):
 
-```toml
-[person_dna]
-config = { min_credits = 3, n_topics = 32, shrink = 3.0 }
+```json
+{"person_dna": {"timeout_ms": 40, "config": {"min_credits": 3, "n_topics": 32, "shrink": 3.0}}}
 ```
 
-The keys are the fields of [`Config`](cli.md#python-api). Unknown keys are ignored.
+The keys of `config` are the fields of [`Config`](cli.md#python-api). Unknown keys
+are ignored.
 
 ## Storage
 
 Schema `ext_person_dna`, created by [`sql/0001_init.sql`](../cine_rec_person_dna/sql/0001_init.sql)
+(and [`0002_packed_title_dna.sql`](../cine_rec_person_dna/sql/0002_packed_title_dna.sql))
 and tracked in `public.cine_rec_layer_migrations` (layer, migration id, sha256). An
 applied migration whose file changed raises instead of silently diverging.
 
 | Table | Rows | Read by |
 |---|---|---|
 | `person_profile` | one per (person, role): quality, genre/topic/style/overview/collab vectors, the readable `summary` jsonb | tools, debugging |
-| `title_dna` | one per title with any DNA: the side vectors and `lead_ids` | the `title_dna` enricher (request path) |
+| `title_dna` | one per title with any DNA: the side vectors, `lead_ids`, and the same vectors packed (`dna`, `dims`, `overview_f4`) | the `title_dna` enricher (request path) reads the packed columns |
 | `topic_terms` | keyword weights per topic | labels |
 | `kindred` | 10 nearest directors per director | the `kindred_directors` channel (request path) |
 | `meta` | `build_id`, field orders, dimensions | `cache_token()` |
 
-Vectors are plain `real[]`: the schema itself needs no pgvector. A build replaces the
+Vectors are plain `real[]` (and `bytea` for the packed copy): the schema itself needs
+no pgvector. A build replaces the
 previous one in **one transaction** (truncate + `COPY`), with the new `build_id` last;
 readers see either the old profiles or the new ones, never half of each.
 
