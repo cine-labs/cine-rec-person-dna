@@ -7,9 +7,11 @@ embedding_crew_test column; it never touches cre's own data.
 """
 
 import asyncio
+import json
 import os
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 DSN = os.getenv("PERSON_DNA_TEST_DSN")
@@ -25,7 +27,8 @@ def test_end_to_end():
     import asyncpg
 
     from cine_rec_person_dna import LAYER, build, load_postgres
-    from cine_rec_person_dna.store import migrate, read_title_dna, write_build, write_embedding
+    from cine_rec_person_dna.store import (migrate, read_title_dna, unpack_dna,
+                                           write_build, write_embedding)
 
     async def go():
         cat = await load_postgres(DSN)
@@ -58,7 +61,32 @@ def test_end_to_end():
 
         ctx = SimpleNamespace(pool=pool, config={})
         enriched = await LAYER.enrichers()[0].enrich(ctx, keys)
-        assert all(enriched[k]["director_vec"] for k in keys)
+        assert all(enriched[k]["dna"] for k in keys)
+        assert len({tuple(e["dims"]) for e in enriched.values()}) == 1  # one layout per build
+        json.dumps(enriched[keys[0]], allow_nan=False)  # cre accepts only JSON from an Enricher
+        for k in keys:  # the fast read decodes to what the plain one returns
+            back = unpack_dna(enriched[k])
+            for col, v in back.items():
+                if rows[k][col] is None:  # a missing part packs as zeros: "none" to every feature
+                    assert v is None or not v.any(), col
+                else:
+                    assert np.allclose(v, rows[k][col]), col
+            leads = rows[k]["lead_ids"]
+            assert enriched[k]["lead_ids"] == (list(leads) if leads is not None else None)
+
+        # a row written before migration 0002 has only the arrays: same answer
+        await pool.execute("UPDATE ext_person_dna.title_dna SET dna = NULL, dims = NULL,"
+                           " overview_f4 = NULL")
+        legacy = await LAYER.enrichers()[0].enrich(ctx, keys)
+        for k in keys:
+            a, b = unpack_dna(enriched[k]), unpack_dna(legacy[k])
+            for col in a:  # None and zeros both mean "none"
+                x = a[col] if a[col] is not None else np.zeros(0)
+                y = b[col] if b[col] is not None else np.zeros(0)
+                if x.any() or y.any():
+                    assert np.allclose(x, y), col
+        async with pool.acquire() as conn:
+            await write_build(conn, dna)
 
         recalled = await LAYER.channels()[0].recall(ctx, keys)
         assert len(recalled) == len(keys)

@@ -1,7 +1,7 @@
 """The person_dna layer: what cre sees once ``CINE_REC_LAYERS=person_dna``.
 
 - Enricher ``title_dna`` — one query for all seeds/candidates, writes
-  the title's side vectors to ``ext["person_dna"]``.
+  the title's side vectors to ``ext["person_dna"]`` (packed, see ``store.pack_ext``).
 - FeatureProvider — 6 features, all cosine-type matrix products over
   (seeds × candidates), so 20 × 150 pairs is a handful of numpy calls.
 - RecallChannel ``kindred_directors`` — titles by directors whose
@@ -16,6 +16,7 @@ the ranking until weights are fitted (eval/tune_weights.py --layers).
 
 from __future__ import annotations
 
+import base64
 import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
@@ -23,11 +24,10 @@ import numpy as np
 
 from . import __version__
 from ._api import API_VERSION, EmbeddingSpace, FeatureSpec, Job, Migration, Recalled
-from .store import SCHEMA, migrations, read_title_dna
+from .store import DNA_PARTS, SCHEMA, migrations, read_title_dna_packed
 
 NAME = "person_dna"
-EXT_KEYS = frozenset({"director_vec", "director_style", "cast_vec", "crew_vec",
-                      "collab_vec", "dir_overview", "lead_ids"})
+EXT_KEYS = frozenset({"dna", "dims", "dir_overview", "lead_ids"})  # store.pack_ext
 DECAY = (1.0, 1.0, 0.85, 0.72, 0.6)   # by how many times the lead already appeared
 
 
@@ -38,16 +38,44 @@ def _ext(entity: Any) -> Mapping[str, Any]:
     return (ext or {}).get(NAME) or {}
 
 
-def _stack(entities: Sequence[Any], key: str) -> Optional[np.ndarray]:
-    vecs = [_ext(e).get(key) for e in entities]
-    dim = next((len(v) for v in vecs if v is not None), 0)
-    if not dim:
-        return None
-    M = np.zeros((len(vecs), dim))
-    for i, v in enumerate(vecs):
-        if v is not None and len(v) == dim:
-            M[i] = v
-    return M
+def _matrix(exts: Sequence[Mapping[str, Any]], key: str, width: int) -> np.ndarray:
+    """One side's base64 float32 strings as a (rows, width/4) matrix, in a
+    single ``frombuffer``; a row without one (or of another width) is zeros."""
+    zero = bytes(width)
+    bufs = []
+    for x in exts:
+        s = x.get(key)
+        b = base64.b64decode(s) if isinstance(s, str) else zero
+        bufs.append(b if len(b) == width else zero)
+    return np.frombuffer(b"".join(bufs), "<f4").reshape(len(exts), -1).astype(np.float64)
+
+
+def _side(entities: Sequence[Any]) -> Dict[str, Optional[np.ndarray]]:
+    """{part: (rows, dim) matrix or None} for seeds or candidates."""
+    exts = [_ext(e) for e in entities]
+    out: Dict[str, Optional[np.ndarray]] = {p: None for p in DNA_PARTS}
+    out["dir_overview"] = None
+    ref = next((x for x in exts if x.get("dna")), None)
+    if ref is not None:
+        dims = list(ref["dims"])
+        same = [x if list(x.get("dims") or ()) == dims else {} for x in exts]
+        M = _matrix(same, "dna", 4 * sum(dims))
+        pos = 0
+        for p, d in zip(DNA_PARTS, dims):
+            if d:
+                out[p] = M[:, pos:pos + d]
+            pos += d
+    ov = next((x["dir_overview"] for x in exts if x.get("dir_overview")), None)
+    if ov is not None:
+        out["dir_overview"] = _matrix(exts, "dir_overview", len(base64.b64decode(ov)))
+    return out
+
+
+def _pair(S: Dict[str, Optional[np.ndarray]], C: Dict[str, Optional[np.ndarray]], key: str):
+    s, c = S[key], C[key]
+    if s is None or c is None or s.shape[1] != c.shape[1]:
+        return None, None
+    return s, c
 
 
 def _cos(S: Optional[np.ndarray], C: Optional[np.ndarray], shape) -> np.ndarray:
@@ -79,9 +107,9 @@ class TitleDnaEnricher:
     provides = EXT_KEYS
 
     async def enrich(self, ctx, keys) -> Dict[tuple, Dict[str, Any]]:
-        rows = await read_title_dna(ctx.pool, keys)
-        return {k: {kk: (list(v) if v is not None else None) for kk, v in r.items()
-                    if kk in EXT_KEYS} for k, r in rows.items()}
+        # one base64 float32 string per title (store.pack_ext): JSON, as cre
+        # requires, and cheap to validate, cache and decode
+        return await read_title_dna_packed(ctx.pool, keys)
 
 
 class PersonDnaFeatures:
@@ -99,14 +127,14 @@ class PersonDnaFeatures:
     def compute_batch(self, seeds: Sequence[Any], cands: Sequence[Any],
                       pair: Any = None) -> np.ndarray:
         shape = (len(seeds), len(cands))
+        S, C = _side(seeds), _side(cands)
         out = np.stack([
-            _cos(_stack(seeds, "director_vec"), _stack(cands, "director_vec"), shape),
-            _style_sim(_stack(seeds, "director_style"), _stack(cands, "director_style"),
-                       shape),
-            _cos(_stack(seeds, "cast_vec"), _stack(cands, "cast_vec"), shape),
-            _cos(_stack(seeds, "crew_vec"), _stack(cands, "crew_vec"), shape),
-            _cos(_stack(seeds, "collab_vec"), _stack(cands, "collab_vec"), shape),
-            _cos(_stack(seeds, "dir_overview"), _stack(cands, "dir_overview"), shape),
+            _cos(*_pair(S, C, "director_vec"), shape),
+            _style_sim(*_pair(S, C, "director_style"), shape),
+            _cos(*_pair(S, C, "cast_vec"), shape),
+            _cos(*_pair(S, C, "crew_vec"), shape),
+            _cos(*_pair(S, C, "collab_vec"), shape),
+            _cos(*_pair(S, C, "dir_overview"), shape),
         ], axis=-1)
         return np.nan_to_num(out, nan=0.0, posinf=0.0, neginf=0.0)
 
