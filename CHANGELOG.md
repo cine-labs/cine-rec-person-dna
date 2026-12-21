@@ -4,6 +4,28 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **cine-rec-engine is a required dependency** (`>=1.4,<2`). The layer API
+  types in `_api.py` now come only from `cine_rec_engine.layers.api`; the
+  local copies are gone. Importing the package without cre raises an
+  `ImportError` that names the requirement, and a cre whose `API_VERSION` is
+  not the one the layer is written for (1) raises `LayerApiMismatch`. Before,
+  both cases fell back silently to local types and defaults.
+- The genre and keyword sets in `titles.py` and the table names in
+  `sources.py` come from cre directly. A broken cre table map now raises
+  instead of silently reading the default table names.
+- CI pins cre's demo catalog to `v1.4.0`.
+
+### Added
+
+- `tests/test_contract.py`: cre's layer contract kit over the layer, with
+  synthetic titles and, with `PERSON_DNA_TEST_DSN`, over the demo catalog.
+- `tests/test_api.py`: the API types are cre's, and a missing cre or another
+  API version fails the import.
+
 ## [0.1.0] — 2026-12-20
 
 First release of the `person_dna` layer for

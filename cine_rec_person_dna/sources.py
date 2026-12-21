@@ -151,11 +151,12 @@ def load_jsonl(paths: Union[PathLike, Iterable[PathLike]],
 # ---------------------------------------------------------------------------
 
 def _table(logical: str) -> str:
-    try:
-        from cine_rec_engine import tables  # type: ignore
-        return tables.name(logical)
-    except Exception:
-        return logical
+    """cre's physical name for a logical table. A broken table map in
+    cre's config raises here instead of silently reading the default
+    table names."""
+    from cine_rec_engine import tables
+
+    return tables.name(logical)
 
 
 def _sql(template: str) -> str:

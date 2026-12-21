@@ -1,4 +1,4 @@
-"""Use person_dna in cre TODAY, before the layer seam exists.
+"""Use the person_dna embedding in cre without enabling the layer.
 
 cre already treats any vector column on tmdb_movies/tmdb_tv as an
 embedding space once it is in ``model_spaces.REC_MODELS``. After
@@ -23,7 +23,7 @@ from typing import Optional
 
 def register_space(name: str = "crew", column: str = "embedding_crew",
                    cosine_weight: Optional[float] = 10.0) -> dict:
-    from cine_rec_engine import model_spaces  # type: ignore
+    from cine_rec_engine import model_spaces
 
     spec = {"column": column, "cosine_weight": cosine_weight}
     model_spaces.REC_MODELS[name] = spec

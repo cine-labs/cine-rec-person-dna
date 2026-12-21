@@ -118,7 +118,7 @@ and editors, producers and casting directors appear, while cre's own top 20 for 
 seeds stays **identical, ids and scores**. Or skip the patch and pull full credits
 once with `person-dna fetch`.
 
-**3. The layer:** once cre ships its `layers` seam, the package is picked up from its
+**3. The layer:** with cine-rec-engine 1.4 or later, the package is picked up from its
 entry point with `CINE_REC_LAYERS=person_dna`: an enricher, six features
 (`director_dna`, `director_style`, `cast_persona`, `crew_signature`, `collab_circle`,
 `auteur_overview`), a `kindred_directors` recall channel, a `lead_actor_decay`
@@ -198,8 +198,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the ground rules.
 - **A small catalog makes crew mirror their director.** Joe Hisaishi's profile on
   the demo is almost Miyazaki's, because they share the same six films.
 - **A title with nobody profiled** (a debut director, an unknown cast) has no DNA.
-- **The layer seam is not in cre yet.** Path 3 is written and unit-tested against the
-  planned API; paths 1 and 2 run against cre today.
+- **The layer needs cine-rec-engine 1.4 or later** (layer API 1). It is a required
+  dependency, and the import fails with a clear error when cre is missing or speaks
+  another layer API, rather than falling back to local copies of the types. The layer
+  passes cre's contract kit (`cine_rec_engine.layers.testing`) over the demo catalog.
 - **`fetch` has been tested against a local fake TMDB**, not a full live run; it
   needs `TMDB_API_KEY` or `TMDB_READ_TOKEN`.
 

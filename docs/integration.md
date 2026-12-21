@@ -7,7 +7,7 @@ works on its own; the later ones build on the earlier ones.
 |---|---|---|
 | [1. The `crew` embedding space](#1-the-crew-embedding-space) | KNN recall and the cosine feature run on *who made it* | none |
 | [2. Deeper credits](#2-deeper-credits) | ~2.7× more profiles, new roles | a 10-line ingest patch |
-| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | cre's planned `layers` seam |
+| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | cre 1.4+ (`CINE_REC_LAYERS`) |
 
 Everything below was run against a Postgres seeded with cre v1.3.1's demo catalog
 (`demo/seed.py`, 830 titles).
@@ -103,8 +103,8 @@ patch changes no score; the extra rows only feed layers.
 
 ## 3. The layer
 
-cre's plugin seam (`cine_rec_engine.layers`) is planned but not released. This
-package is already written against it:
+cre 1.4 added the layer API (`cine_rec_engine.layers`). The package registers itself
+under its entry point:
 
 ```toml
 # pyproject.toml
@@ -112,10 +112,16 @@ package is already written against it:
 person_dna = "cine_rec_person_dna:LAYER"
 ```
 
-Once cre ships the seam, installing the package and setting
-`CINE_REC_LAYERS=person_dna` enables it. The API types in
-[`_api.py`](../cine_rec_person_dna/_api.py) mirror the planned `layers.api` and switch
-to cre's own automatically when they exist.
+Installing it and setting `CINE_REC_LAYERS=person_dna` enables it. `cine-rec-engine>=1.4,<2`
+is a required dependency: the API types in [`_api.py`](../cine_rec_person_dna/_api.py)
+are cre's own, and the import checks cre's `API_VERSION` against the one the layer is
+written for (1). A missing cre raises `ImportError`, and another API version raises
+`LayerApiMismatch`, both at import, so the layer never runs against a contract it was
+not written for.
+
+`tests/test_contract.py` runs cre's contract kit over the layer: the shape checks with
+no database, and every check (migrations, Enricher, channel, feature budget) against a
+demo database with `PERSON_DNA_TEST_DSN` set.
 
 ### Components
 
