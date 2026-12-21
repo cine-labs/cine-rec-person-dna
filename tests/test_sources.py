@@ -1,3 +1,4 @@
+import asyncio
 import gzip
 import json
 
@@ -92,3 +93,18 @@ def test_merge_keeps_db_embeddings_and_adds_dump_credits():
     m = merge([db.finalize(), dump.finalize()])
     assert np.allclose(m.titles[(1, "movie")].overview_vec, [1.0, 0.0])
     assert {c.person_id for c in m.credits} == {5, 6} and len(m.credits) == 2
+
+
+def test_runtime_and_budget_are_found_where_they_live():
+    import asyncpg
+
+    from cine_rec_person_dna.sources import _movie_column
+
+    class Conn:  # tmdb_movies is a view without them; tmdb_media has runtime only
+        async def fetch(self, sql):
+            if "tmdb_movies" in sql or "budget" in sql:
+                raise asyncpg.UndefinedColumnError("no such column")
+            return []
+
+    assert asyncio.run(_movie_column(Conn(), "runtime")) == "m.runtime"
+    assert asyncio.run(_movie_column(Conn(), "budget")) == "NULL::bigint"
