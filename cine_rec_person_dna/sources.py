@@ -169,11 +169,27 @@ TITLES_SQL = """
            m.vote_average::float AS vote_average, m.vote_count::int AS vote_count,
            m.popularity::float AS popularity, m.collection_id,
            EXTRACT(YEAR FROM COALESCE(m.release_date, m.first_air_date))::int AS year,
-           mv.runtime, mv.budget
+           {runtime} AS runtime, {budget} AS budget
     FROM {t_tmdb_media} m
     LEFT JOIN {t_tmdb_movies} mv ON m.media_type = 'movie' AND mv.id = m.id
     WHERE NOT m.adult
 """
+
+
+async def _movie_column(conn: Any, column: str) -> str:
+    """Where ``runtime`` / ``budget`` live: cre keeps them on ``tmdb_movies``,
+    but a deployment whose ``tmdb_movies`` is a view over ``tmdb_media`` may
+    leave them off it. Both are optional, so a catalog with neither reads
+    them as NULL instead of failing."""
+    import asyncpg
+
+    for alias, table in (("mv", "tmdb_movies"), ("m", "tmdb_media")):
+        try:
+            await conn.fetch(_sql(f"SELECT {column} FROM {{t_{table}}} LIMIT 0"))
+            return f"{alias}.{column}"
+        except asyncpg.UndefinedColumnError:
+            continue
+    return "NULL::bigint"
 GENRES_SQL = """
     SELECT mg.media_id, mg.media_type, g.name
     FROM {t_tmdb_media_genres} mg JOIN {t_tmdb_genres} g ON g.id = mg.genre_id
@@ -209,7 +225,9 @@ async def load_postgres(dsn_or_pool: Any, embedding_column: Optional[str] = None
     conn = await asyncpg.connect(dsn_or_pool) if own else await dsn_or_pool.acquire()
     try:
         cat = Catalog()
-        for r in await conn.fetch(_sql(TITLES_SQL)):
+        titles_sql = TITLES_SQL.replace("{runtime}", await _movie_column(conn, "runtime"))
+        titles_sql = titles_sql.replace("{budget}", await _movie_column(conn, "budget"))
+        for r in await conn.fetch(_sql(titles_sql)):
             key = (int(r["id"]), r["media_type"])
             cat.add_title(Title(
                 key=key, title=r["title"] or "",
