@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import numpy as np
 
 from . import __version__
-from ._api import API_VERSION, EmbeddingSpace, FeatureSpec, Job, Migration, Recalled
+from ._api import SUPPORTED_API_VERSION, EmbeddingSpace, FeatureSpec, Job, Migration, Recalled
 from .store import DNA_PARTS, SCHEMA, migrations, read_title_dna_packed
 
 NAME = "person_dna"
@@ -224,7 +224,7 @@ class LeadActorDecay:
 class PersonDnaLayer:
     name = NAME
     version = __version__
-    api_version = API_VERSION
+    api_version = SUPPORTED_API_VERSION
     reads_user_data = False
 
     def __init__(self) -> None:

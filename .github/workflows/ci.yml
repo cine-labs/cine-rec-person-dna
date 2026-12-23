@@ -10,8 +10,9 @@ permissions:
 
 env:
   # the cre release the demo catalog and the sample are pinned to; bump it
-  # together with a regenerated examples/sample_demo.md
-  CRE_REF: v1.3.1
+  # together with a regenerated examples/sample_demo.md. Keep it inside the
+  # cine-rec-engine range in pyproject.toml.
+  CRE_REF: v1.4.0
 
 jobs:
   test:

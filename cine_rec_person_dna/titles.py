@@ -14,28 +14,15 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 from scipy import sparse
 
-from .catalog import Catalog, MediaKey
-
 # Same sets cre's scoring uses, so "dark" here means what it means there.
-try:  # pragma: no cover - exercised only when cre is installed
-    from cine_rec_engine.scoring import (  # type: ignore
-        DARK_GENRES,
-        LIGHT_GENRES,
-        META_KEYWORD_STOPWORDS,
-        YOUTH_GENRES,
-    )
-except Exception:  # standalone
-    LIGHT_GENRES = {"Comedy", "Family", "Music", "Romance", "Soap", "Kids", "Animation"}
-    DARK_GENRES = {"Horror", "Thriller", "Mystery", "Crime"}
-    YOUTH_GENRES = {"Kids", "Family", "Animation", "Soap"}
-    META_KEYWORD_STOPWORDS = frozenset({
-        "based on novel or book", "based on book", "based on novel", "based on play",
-        "based on true story", "based on comic", "based on manga",
-        "based on video game", "based on tv series", "woman director", "sequel",
-        "prequel", "remake", "spin off", "duringcreditsstinger",
-        "aftercreditsstinger", "short film", "biography", "silent film", "3d",
-        "imax", "anime", "adaptation", "reboot",
-    })
+from cine_rec_engine.scoring import (
+    DARK_GENRES,
+    LIGHT_GENRES,
+    META_KEYWORD_STOPWORDS,
+    YOUTH_GENRES,
+)
+
+from .catalog import Catalog, MediaKey
 
 # TMDB's mood tags ("amused", "suspenseful", "admiring"...) describe how
 # a title feels, not what it is about. Mixed into the keyword topics they

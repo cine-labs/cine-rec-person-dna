@@ -8,6 +8,10 @@ behind every title, as a layer for cine-rec-engine.
 
 __version__ = "0.1.0"
 
+# First, so a missing cine-rec-engine or a layer API this package was not
+# written for stops the import here, with an error that says which.
+from . import _api  # noqa: E402,F401
+
 from .build import PersonDNA, build  # noqa: E402
 from .catalog import Catalog, Credit, Title  # noqa: E402
 from .profiles import Config, Profiles, build_profiles, describe  # noqa: E402

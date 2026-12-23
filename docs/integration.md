@@ -7,7 +7,7 @@ works on its own; the later ones build on the earlier ones.
 |---|---|---|
 | [1. The `crew` embedding space](#1-the-crew-embedding-space) | KNN recall and the cosine feature run on *who made it* | none |
 | [2. Deeper credits](#2-deeper-credits) | ~2.7× more profiles, new roles | a 10-line ingest patch |
-| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | none: cre's layer API (not in a release yet) |
+| [3. The layer](#3-the-layer) | 6 features, a recall channel, a reranker, explanations | cre 1.4+ (`CINE_REC_LAYERS`) |
 
 Everything below was run against a Postgres seeded with cre v1.3.1's demo catalog
 (`demo/seed.py`, 830 titles).
@@ -103,9 +103,8 @@ patch changes no score; the extra rows only feed layers.
 
 ## 3. The layer
 
-cre's layer API (`cine_rec_engine.layers`, `API_VERSION` 1) lives on cre's
-`feat/layers` branch and is not in a release yet. This package is picked up from its
-entry point:
+cre 1.4 added the layer API (`cine_rec_engine.layers`). The package registers itself
+under its entry point:
 
 ```toml
 # pyproject.toml
@@ -113,7 +112,18 @@ entry point:
 person_dna = "cine_rec_person_dna:LAYER"
 ```
 
-Run end to end against that branch and the demo DB:
+Installing it and setting `CINE_REC_LAYERS=person_dna` enables it. `cine-rec-engine>=1.4,<2`
+is a required dependency: the API types in [`_api.py`](../cine_rec_person_dna/_api.py)
+are cre's own, and the import checks cre's `API_VERSION` against the one the layer is
+written for (1). A missing cre raises `ImportError`, and another API version raises
+`LayerApiMismatch`, both at import, so the layer never runs against a contract it was
+not written for.
+
+`tests/test_contract.py` runs cre's contract kit over the layer: the shape checks with
+no database, and every check (migrations, Enricher, channel, feature budget) against a
+demo database with `PERSON_DNA_TEST_DSN` set.
+
+Run end to end against cre 1.4 and the demo DB:
 
 ```bash
 pip install cine-rec-person-dna          # in the same environment as cine-rec-engine
@@ -128,10 +138,7 @@ curl "localhost:8000/v1/similar?seed=129:movie&model=person_dna.crew"
 
 The `person-dna build ... --embedding-column` line is only for the `crew` space: the
 layer's build job fills `ext_person_dna`, not cre's tables, and without the column cre
-switches the space off and says so in `layers check`. The API types in
-[`_api.py`](../cine_rec_person_dna/_api.py) come from cre when it has them, and from
-local copies with the same fields when it does not, so the package also imports
-against a cre release without the seam.
+switches the space off and says so in `layers check`.
 
 ### Components
 
